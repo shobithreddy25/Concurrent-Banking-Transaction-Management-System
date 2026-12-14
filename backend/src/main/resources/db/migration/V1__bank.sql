@@ -1,0 +1,51 @@
+CREATE TABLE roles (name VARCHAR(16) PRIMARY KEY);
+INSERT INTO roles VALUES ('ADMIN'),('CUSTOMER');
+CREATE TABLE users (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, email VARCHAR(160) UNIQUE NOT NULL,
+ name VARCHAR(80) NOT NULL, password VARCHAR(100) NOT NULL,
+ role VARCHAR(16) NOT NULL, FOREIGN KEY(role) REFERENCES roles(name)
+);
+CREATE TABLE accounts (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, number VARCHAR(20) UNIQUE NOT NULL,
+ owner BIGINT, kind VARCHAR(16) NOT NULL, state VARCHAR(16) NOT NULL,
+ balance DECIMAL(19,2) NOT NULL DEFAULT 0, version BIGINT NOT NULL DEFAULT 0,
+ FOREIGN KEY(owner) REFERENCES users(id), CHECK(balance>=0 OR kind='CLEARING'),
+ CHECK((owner IS NULL AND kind IN ('CLEARING','LAB')) OR (owner IS NOT NULL AND kind IN ('SAVINGS','CURRENT')))
+);
+INSERT INTO accounts(number,kind,state) VALUES ('CASH','CLEARING','ACTIVE'),('LAB1','LAB','ACTIVE'),('LAB2','LAB','ACTIVE');
+CREATE TABLE transactions (
+ ref VARCHAR(36) PRIMARY KEY, actor BIGINT NOT NULL, kind VARCHAR(16) NOT NULL,
+ src BIGINT, dst BIGINT, amount DECIMAL(19,2) NOT NULL CHECK(amount>0),
+ status VARCHAR(16) NOT NULL, reason VARCHAR(100), original VARCHAR(36) UNIQUE,
+ created TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ FOREIGN KEY(actor) REFERENCES users(id), FOREIGN KEY(src) REFERENCES accounts(id),
+ FOREIGN KEY(dst) REFERENCES accounts(id), FOREIGN KEY(original) REFERENCES transactions(ref),
+ INDEX(actor,created), INDEX(src,created), INDEX(dst,created), INDEX(created)
+);
+CREATE TABLE ledger_entries (
+ ref VARCHAR(36) NOT NULL, account BIGINT NOT NULL, delta DECIMAL(19,2) NOT NULL,
+ PRIMARY KEY(ref,account), FOREIGN KEY(ref) REFERENCES transactions(ref),
+ FOREIGN KEY(account) REFERENCES accounts(id), CHECK(delta<>0)
+);
+CREATE TABLE audit_logs (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, actor BIGINT, action VARCHAR(180) NOT NULL,
+ created TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6), FOREIGN KEY(actor) REFERENCES users(id)
+);
+CREATE TABLE refresh_tokens (
+ token_id VARCHAR(36) PRIMARY KEY, actor BIGINT NOT NULL, expires TIMESTAMP NOT NULL,
+ FOREIGN KEY(actor) REFERENCES users(id), INDEX(expires)
+);
+CREATE TABLE fraud_alerts (
+ ref VARCHAR(36) PRIMARY KEY, score INT NOT NULL, risk VARCHAR(8) NOT NULL,
+ reasons VARCHAR(200) NOT NULL, reviewed BOOLEAN DEFAULT FALSE, FOREIGN KEY(ref) REFERENCES transactions(ref)
+);
+CREATE TABLE idempotency_keys (
+ actor BIGINT NOT NULL, request_key VARBINARY(100) NOT NULL, payload VARCHAR(180) NOT NULL,
+ ref VARCHAR(36), PRIMARY KEY(actor,request_key), FOREIGN KEY(actor) REFERENCES users(id),
+ FOREIGN KEY(ref) REFERENCES transactions(ref)
+);
+CREATE TABLE benchmarks (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, created TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ requests INT, succeeded INT, failed INT, tps DOUBLE, mean_ms DOUBLE, p95_ms DOUBLE,
+ conserved BOOLEAN
+);
